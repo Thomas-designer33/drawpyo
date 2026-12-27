@@ -2,12 +2,14 @@ import base64
 import binascii
 import xml.etree.ElementTree as ET
 import zlib
+from copy import copy, deepcopy
 from dataclasses import dataclass, field
+from itertools import count
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Dict, Iterator, List, Optional
 from urllib.parse import unquote
 
-from drawpyo import Page, logger
+from drawpyo import Page, XMLBase, logger
 from drawpyo.diagram import DiagramBase, Edge, Object
 
 from .raw import RawGeometry, RawMxCell
@@ -41,6 +43,41 @@ class ParsedDiagram:
     def element_count(self) -> int:
         """Total number of elements (shapes + edges)."""
         return len(self.shapes) + len(self.edges)
+
+    def instantiate(self, page: Page, offset: tuple = (0, 0)) -> "ParsedDiagram":
+        """Attach an independent copy to a page and return it.
+
+        The copy has fresh cell IDs on the destination page. Its get_by_id()
+        still accepts the template's original IDs, so callers can edit a
+        particular shape or edge without knowing its new ID.
+
+        Args:
+            page: Page to receive the copied shapes and edges.
+            offset: (dx, dy) applied to the copy's top-level shapes and waypoints.
+        """
+        elements = [*self.shapes, *self.edges]
+        # Allocate every cell first. Deepcopy can then resolve connections and
+        # parent links without recursively walking a long chain of edges.
+        memo: Dict[int, Any] = {id(element): copy(element) for element in elements}
+        for element in elements:
+            if element.page is not None:
+                memo[id(element.page)] = None  # Don't copy an entire source file.
+
+        used_ids = set(self._id_map)
+        for obj in page.objects:
+            used_ids.add(str(obj.id))
+            used_ids.update(str(attrs["id"]) for attrs in _wrappers_with_ids(obj))
+        new_ids = (str(i) for i in count(2) if str(i) not in used_ids)
+        for element in elements:
+            clone = memo[id(element)]
+            vars(clone).update(deepcopy(vars(element), memo))
+            clone._id = next(new_ids)
+            for attrs in _wrappers_with_ids(clone):
+                attrs["id"] = clone.id
+
+        instance = deepcopy(self, memo)
+        instance.add_to(page, offset)
+        return instance
 
     def add_to(
         self,
@@ -80,6 +117,14 @@ class ParsedDiagram:
                     for point in edge.geometry.points:
                         point.x = point.x + dx
                         point.y = point.y + dy
+
+
+def _wrappers_with_ids(element: XMLBase) -> Iterator[Dict[str, str]]:
+    """Wrapped cells can serialize an ID on the wrapper instead of mxCell."""
+    for name in ("object_attributes", "user_object_attributes"):
+        attrs = getattr(element, name, None)
+        if attrs and "id" in attrs:
+            yield attrs
 
 
 # -----------------------------
