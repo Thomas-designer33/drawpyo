@@ -192,3 +192,60 @@ class TestFileWrite:
         file_path = test_file.write()
         assert Path(file_path).is_file()
         assert Path(file_path).parent == new_dir
+
+    def test_overwrite_preserves_file_on_xml_error(self, tmp_path: Path) -> None:
+        target = tmp_path / "diagram.drawio"
+        target.write_bytes(b"<mxfile/>")
+        diagram = drawpyo.File(file_path=tmp_path, file_name=target.name)
+        page = drawpyo.Page(file=diagram)
+        page.add_object(object())  # No xml property
+
+        with pytest.raises(AttributeError, match="xml"):
+            diagram.write()
+
+        assert target.read_bytes() == b"<mxfile/>"
+        assert list(tmp_path.iterdir()) == [target]
+
+    def test_overwrite_preserves_file_on_encoding_error(self, tmp_path: Path) -> None:
+        target = tmp_path / "diagram.drawio"
+        target.write_bytes(b"<mxfile/>")
+        diagram = drawpyo.File(file_path=tmp_path, file_name=target.name)
+        drawpyo.Page(file=diagram, name="invalid\ud800")
+
+        with pytest.raises(UnicodeEncodeError):
+            diagram.write()
+
+        assert target.read_bytes() == b"<mxfile/>"
+        assert list(tmp_path.iterdir()) == [target]
+
+    def test_overwrite_cleans_up_after_replace_failure(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        target = tmp_path / "diagram.drawio"
+        target.write_bytes(b"<mxfile/>")
+        diagram = drawpyo.File(file_path=tmp_path, file_name=target.name)
+
+        def fail_replace(src, dst):
+            raise PermissionError("Destination is locked")
+
+        monkeypatch.setattr("os.replace", fail_replace)
+        with pytest.raises(PermissionError, match="Destination is locked"):
+            diagram.write()
+
+        assert target.read_bytes() == b"<mxfile/>"
+        assert list(tmp_path.iterdir()) == [target]
+
+    def test_write_overwrite_and_exclusive_create(self, tmp_path: Path) -> None:
+        diagram = drawpyo.File(file_path=tmp_path, file_name="diagram.drawio")
+        page = drawpyo.Page(file=diagram, name="Original")
+        target = Path(diagram.write(overwrite=False))
+        original = target.read_bytes()
+
+        page.name = "Updated ✓"
+        with pytest.raises(FileExistsError):
+            diagram.write(overwrite=False)
+        assert target.read_bytes() == original
+
+        assert diagram.write() == str(target)
+        assert ET.parse(target).find("diagram").get("name") == page.name
+        assert list(tmp_path.iterdir()) == [target]

@@ -2,8 +2,11 @@ from typing import List, Optional, Any, Union, Dict
 from .xml_base import XMLBase
 from datetime import datetime
 from .utils import logger
-from os import path, makedirs
+from os import W_OK, access, makedirs, path
+from pathlib import Path
+from shutil import copymode
 from sys import version_info
+from tempfile import TemporaryDirectory
 from .page import Page
 
 
@@ -126,7 +129,7 @@ class File(XMLBase):
     # File Handling
     ###########################################################
     def write(self, **kwargs: Any) -> str:
-        """This function write the file to disc at the path and name specified.
+        """Write the diagram to disk, replacing an existing file only after a successful write.
 
         Args:
             file_path (str, opt): The path to save the file in
@@ -143,19 +146,25 @@ class File(XMLBase):
         self.file_name = kwargs.get("file_name", self.file_name)
 
         overwrite: bool = kwargs.get("overwrite", True)
-        if overwrite:
-            write_mode = "w"
+        makedirs(self.file_path, exist_ok=True)
+        destination = path.join(self.file_path, self.file_name)
+        # Keep exclusive creation and writes to devices such as os.devnull
+        # on the original open() path. Only replace regular files.
+        if not overwrite or (path.exists(destination) and not path.isfile(destination)):
+            with open(destination, "w" if overwrite else "x", encoding="utf-8") as f:
+                f.write(self.xml)
         else:
-            write_mode = "x"
+            # Follow symlinks as open() does and stage on the same filesystem.
+            target = Path(destination).resolve()
+            if target.exists() and not access(target, W_OK):
+                raise PermissionError(f"Cannot overwrite read-only file: {target}")
+            with TemporaryDirectory(dir=target.parent) as directory:
+                staged = Path(directory) / "diagram.drawio"
+                staged.write_text(self.xml, encoding="utf-8")
+                if target.exists():
+                    copymode(target, staged)
+                staged.replace(target)
 
-        if not path.exists(self.file_path):
-            makedirs(self.file_path)
-
-        with open(
-            path.join(self.file_path, self.file_name), write_mode, encoding="utf-8"
-        ) as f:
-            f.write(self.xml)
-            logger.info(f"📈 File contents: '{self.stats()}'")
-            logger.info(f"💾 Saved file: '{self.file_name}' at '{self.file_path}'")
-
-        return path.join(self.file_path, self.file_name)
+        logger.info(f"📈 File contents: '{self.stats()}'")
+        logger.info(f"💾 Saved file: '{self.file_name}' at '{self.file_path}'")
+        return destination
