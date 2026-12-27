@@ -228,7 +228,7 @@ class TestFileWrite:
         def fail_replace(src, dst):
             raise PermissionError("Destination is locked")
 
-        monkeypatch.setattr("os.replace", fail_replace)
+        monkeypatch.setattr(Path, "replace", fail_replace)
         with pytest.raises(PermissionError, match="Destination is locked"):
             diagram.write()
 
