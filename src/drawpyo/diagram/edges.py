@@ -86,7 +86,7 @@ class Edge(DiagramBase):
             strokeColor (str): The color of the border of the edge ('none', 'default', or hex color code)
             strokeWidth (int): The width of the border of the the edge within range (1-999)
             fillColor (str): The color of the fill of the edge ('none', 'default', or hex color code)
-            jumpStyle (str): The line jump style ('arc', 'gap', 'sharp', 'line')
+            jumpStyle (str): The line jump style ('arc', 'gap', 'sharp', 'line', 'none')
             jumpSize (int): The size of the line jumps in points.
             opacity (int): The opacity of the edge (0-100)
         """
@@ -554,7 +554,7 @@ class Edge(DiagramBase):
 
     @jumpStyle.setter
     def jumpStyle(self, value: Optional[str]) -> None:
-        if value in [None, "arc", "gap", "sharp", "line"]:
+        if value in [None, "arc", "gap", "sharp", "line", "none"]:
             self._jumpStyle = value
         else:
             raise ValueError(f"'{value}' is not a permitted jumpStyle value!")

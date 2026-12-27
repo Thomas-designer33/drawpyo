@@ -356,3 +356,32 @@ def test_edge_arrow_fill_roundtrip(tmp_path, end_kwargs, expected):
     assert len(edges) == 1
     for name, value in expected.items():
         assert getattr(edges[0], name) == value
+
+
+def test_box_markers_roundtrip(tmp_path):
+    out = File(file_path=str(tmp_path), file_name="boxes.drawio")
+    page = Page(file=out)
+    Edge(
+        page=page,
+        source=Object(page=page),
+        target=Object(page=page, position=(200, 0)),
+        line_end_source="box",
+        line_end_target="box",
+        endFill_source=False,
+        endFill_target=True,
+    )
+
+    edge = load_diagram(out.write()).edges[0]
+    assert edge.startArrow == edge.endArrow == "box"
+    assert edge.startFill is False
+    assert edge.endFill is True
+
+
+def test_import_disabled_line_jumps():
+    edge = Edge()
+    assert "jumpStyle=" not in edge.style
+    edge.apply_style_string("jumpStyle=none;")
+    assert edge.jumpStyle == "none"
+    assert "jumpStyle=none;" in edge.style
+    with pytest.raises(ValueError, match="jumpStyle"):
+        edge.apply_style_string("jumpStyle=unknown;")
