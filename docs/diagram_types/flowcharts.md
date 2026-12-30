@@ -71,6 +71,10 @@ Layout is best-effort: incomplete charts, multiple starts or ends, disconnected
 nodes, merges, and loops are all accepted. Running layout replaces any manual
 node positions.
 
+Long chains can be laid out without increasing Python's recursion limit.
+Routing can still be costly on dense charts where links need to detour
+around nodes or other links.
+
 ## Customize nodes
 
 Node constructors accept the same formatting keyword arguments as `Object`.

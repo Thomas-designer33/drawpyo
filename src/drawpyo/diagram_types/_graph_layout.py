@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import heapq
 import math
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
@@ -89,41 +90,48 @@ def strongly_connected_components(
     for source, target in edges:
         adjacency[source].add(target)
 
-    index = 0
     indexes: Dict[str, int] = {}
     lowlinks: Dict[str, int] = {}
     stack: List[str] = []
     on_stack: Set[str] = set()
     components: List[Tuple[str, ...]] = []
+    # A DFS frame can finish while its node still belongs to an open component.
+    frames: List[Tuple[str, Iterator[str]]] = []
 
-    def visit(node_id: str) -> None:
-        nonlocal index
-        indexes[node_id] = index
-        lowlinks[node_id] = index
-        index += 1
+    def discover(node_id: str) -> None:
+        indexes[node_id] = lowlinks[node_id] = len(indexes)
         stack.append(node_id)
         on_stack.add(node_id)
+        frames.append((node_id, iter(sorted(adjacency[node_id]))))
 
-        for target in sorted(adjacency[node_id]):
-            if target not in indexes:
-                visit(target)
-                lowlinks[node_id] = min(lowlinks[node_id], lowlinks[target])
-            elif target in on_stack:
-                lowlinks[node_id] = min(lowlinks[node_id], indexes[target])
+    for root in nodes:
+        if root in indexes:
+            continue
+        discover(root)
+        while frames:
+            node_id, neighbors = frames[-1]
+            target = next(neighbors, None)
+            if target is not None:
+                if target not in indexes:
+                    discover(target)
+                elif target in on_stack:
+                    lowlinks[node_id] = min(lowlinks[node_id], indexes[target])
+                continue
 
-        if lowlinks[node_id] == indexes[node_id]:
-            component = []
-            while True:
-                member = stack.pop()
-                on_stack.remove(member)
-                component.append(member)
-                if member == node_id:
-                    break
-            components.append(tuple(sorted(component)))
+            frames.pop()
+            if frames:
+                parent = frames[-1][0]
+                lowlinks[parent] = min(lowlinks[parent], lowlinks[node_id])
+            if lowlinks[node_id] == indexes[node_id]:
+                component = []
+                while True:
+                    member = stack.pop()
+                    on_stack.remove(member)
+                    component.append(member)
+                    if member == node_id:
+                        break
+                components.append(tuple(sorted(component)))
 
-    for node_id in nodes:
-        if node_id not in indexes:
-            visit(node_id)
     return tuple(sorted(components, key=lambda component: component[0]))
 
 
@@ -286,6 +294,8 @@ def _order_layers(
         neighbors: Mapping[str, Set[str]],
         toward_lower_layers: bool,
     ) -> None:
+        if len(layers[layer_index]) < 2:
+            return
         ranks = positions()
 
         def sort_key(key: str) -> Tuple[float, str]:
@@ -473,6 +483,16 @@ def _find_orthogonal_route(
     obstacles: Sequence[_Rectangle],
     occupancy: _RouteOccupancy,
 ) -> List[Point]:
+    # An unobstructed, penalty-free straight segment already has minimum cost.
+    if (
+        start != end
+        and (start[0] == end[0] or start[1] == end[1])
+        and math.isfinite(_manhattan(start, end))
+        and _segment_clear(start, end, obstacles)
+        and occupancy.penalty(start, end) == 0
+    ):
+        return [start, end]
+
     frame_margin = ROUTING_CLEARANCE * 2
     xs = {start[0], end[0]}
     ys = {start[1], end[1]}

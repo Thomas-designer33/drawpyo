@@ -22,6 +22,7 @@ from ._graph_layout import (
     ROUTING_FRAME_MARGIN,
     layout_directed_graph,
     route_edges,
+    strongly_connected_components,
 )
 from .legend import Legend
 
@@ -547,53 +548,6 @@ def _aggregate_mapping(
     return mapping
 
 
-def _tarjan(
-    node_ids: Iterable[str], edges: Iterable[Tuple[str, str]]
-) -> Tuple[Tuple[str, ...], ...]:
-    adjacency: Dict[str, Set[str]] = {node_id: set() for node_id in node_ids}
-    for source, target in edges:
-        if source in adjacency and target in adjacency:
-            adjacency[source].add(target)
-
-    index = 0
-    indices: Dict[str, int] = {}
-    lowlinks: Dict[str, int] = {}
-    stack: List[str] = []
-    on_stack: Set[str] = set()
-    components: List[Tuple[str, ...]] = []
-
-    def visit(node_id: str) -> None:
-        nonlocal index
-        indices[node_id] = index
-        lowlinks[node_id] = index
-        index += 1
-        stack.append(node_id)
-        on_stack.add(node_id)
-
-        for target in sorted(adjacency[node_id]):
-            if target not in indices:
-                visit(target)
-                lowlinks[node_id] = min(lowlinks[node_id], lowlinks[target])
-            elif target in on_stack:
-                lowlinks[node_id] = min(lowlinks[node_id], indices[target])
-
-        if lowlinks[node_id] == indices[node_id]:
-            members = []
-            while True:
-                member = stack.pop()
-                on_stack.remove(member)
-                members.append(member)
-                if member == node_id:
-                    break
-            components.append(tuple(sorted(members)))
-
-    for node_id in sorted(adjacency):
-        if node_id not in indices:
-            visit(node_id)
-
-    return tuple(sorted(components, key=lambda component: component[0]))
-
-
 def _analyze_path(
     path: PathInput,
     *,
@@ -703,7 +657,7 @@ def _analyze_path(
         for edge in edges
         if edge.source in internal_ids and edge.target in internal_ids
     }
-    sccs = _tarjan(internal_ids, internal_pairs)
+    sccs = strongly_connected_components(sorted(internal_ids), internal_pairs)
     self_edges = {source for source, target in internal_pairs if source == target}
     cycles = tuple(
         component
